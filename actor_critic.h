@@ -55,10 +55,16 @@ public:
         torch::nn::utils::clip_grad_value_(policy->parameters(), 5);
         optimizer_policy->step();
 
-        critic_loss = torch::nn::functional::mse_loss(current_values.squeeze(1), q_target.squeeze(1).detach(), torch::kMean);
-        optimizer_critic->zero_grad();
-        critic_loss.backward();
-        optimizer_critic->step();
+        // FIX: 10 critic updates per episode instead of 1. The actor is steered by the critic's
+        // values, and one small step per episode was far too slow for the critic to learn them.
+        // (The target q_target stays the same; only the critic's guess moves towards it.)
+        for (int k = 0; k < 10; k++) {
+            current_values = critic->forward(curr_states, actions);
+            critic_loss = torch::nn::functional::mse_loss(current_values.squeeze(1), q_target.squeeze(1).detach(), torch::kMean);
+            optimizer_critic->zero_grad();
+            critic_loss.backward();
+            optimizer_critic->step();
+        }
     }
 };
 #endif // FRAMEWORK_ACTOR_CRITIC_H
