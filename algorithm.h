@@ -44,7 +44,11 @@ public:
     torch::Tensor critic_loss;
 
     torch::Tensor states;
-    double gamma = 0.999;
+    // FIX (a setting, not a bug): gamma 0.99 instead of 0.999. A reward k steps later counts gamma^k:
+    // with 0.999 even 1,000 steps later still counts 37%, but an episode is only 200 steps,
+    // so every action was blamed or praised for almost everything after it.
+    // With 0.99 the weight halves about every 70 steps (3.5 s): actions are judged mostly by what they cause soon.
+    double gamma = 0.99;
     double sum_of_rewards;
 
     void run_episode()
