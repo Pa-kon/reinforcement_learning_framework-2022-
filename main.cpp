@@ -31,7 +31,10 @@ public:
     std::tuple<torch::Tensor, torch::Tensor> forward(torch::Tensor x)
     {
         x = torch::relu(fc1(x));
-        torch::Tensor mu = out(x);
+        // FIX: keep the action inside the motor limit, -2.5..2.5 N m (tanh is between -1 and 1).
+        // Without a limit the actor pushed past 2.5, where the motor gives 2.5 anyway, so the critic
+        // could not tell those actions apart; the actor kept going and got stuck at full torque.
+        torch::Tensor mu = 2.5 * torch::tanh(out(x));
         torch::Tensor logsigma = out_logsigma(x);
 
         return {mu, logsigma};
