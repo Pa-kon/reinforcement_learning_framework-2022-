@@ -13,8 +13,12 @@ public:
     std::tuple<torch::Tensor, torch::Tensor> forward(torch::Tensor x)
     {
         x = torch::relu(fc1(x));
-        torch::Tensor mu = out(x);
-        torch::Tensor logsigma = out_logsigma(x);
+        // FIX: same limit as MyPolicy2: the average action stays inside -2.5..2.5 N m.
+        torch::Tensor mu = 2.5 * torch::tanh(out(x));
+        // FIX: limit the spread too: sigma = e^logsigma between e^-5 = 0.007 and e^0 = 1 N m.
+        // The motor cuts every torque to 2.5, so a huge sigma looked no worse to the learning
+        // and it drifted up (to 585 in a test): every action became a random full push.
+        torch::Tensor logsigma = torch::clamp(out_logsigma(x), -5.0, 0.0);
 
         return {mu, logsigma};
     }
