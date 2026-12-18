@@ -5,6 +5,8 @@
 class reinforce : public algorithm {
 
 private:
+    // FIX: the usual return at each time step, averaged over recent episodes (the "baseline").
+    torch::Tensor baseline;
 
 public:
     reinforce(std::shared_ptr<policygeneral> pol, std::shared_ptr<criticgeneral> cr, std::shared_ptr<environment> envi, double policy_learning_rate, double critic_learning_rate) : algorithm(pol, cr, envi, policy_learning_rate, critic_learning_rate)
@@ -32,9 +34,17 @@ public:
         auto log_prob2 = -0.5 * torch::pow((played - mu2) / sigma2, 2) - logsigma2 - 0.5 * std::log(2.0 * M_PI);
         //std::cout<<returns<<std::endl;
 
+        // FIX: compare each return with the usual return at the same time step (the baseline b).
+        // Raw returns say "early steps good, late steps bad" in every episode, whatever was done;
+        // G - b leaves only "this episode went better (> 0) or worse (< 0) than usual here".
+        // (Every pendulum episode is 200 steps, so step t lines up across episodes.)
+        if (!baseline.defined())
+            baseline = returns.clone();
+        torch::Tensor advantage = returns - baseline;
+        baseline = 0.9 * baseline + 0.1 * returns; // update the average after using it
         // FIX: minus sign. The optimizer always makes the loss SMALLER, and we want
         // sum(log_prob * G) BIGGER (actions with a high return more likely), so the loss is its negative.
-        policy_loss = -torch::sum(log_prob2.squeeze(1)*returns);
+        policy_loss = -torch::sum(log_prob2.squeeze(1)*advantage);
 
         optimizer_policy->zero_grad();
         policy_loss.backward();
