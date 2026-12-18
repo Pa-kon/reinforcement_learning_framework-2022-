@@ -114,10 +114,13 @@ public:
             torch::Tensor a = torch::sum(rewards);
             sum_of_rewards = a.item<double>();
 
-            for (int i = 0; i < rewards.size(0); i++) {
-                //std::cout<<rewards[i].item<double>()<<"--"<<pow(gamma, i)<<std::endl;
-                temp_gt = temp_gt + rewards[i].item<double>() * pow(gamma, i);
-                gt.push_back(temp_gt);
+            // FIX: the return of step i is what came AFTER it: G_i = r_i + gamma * G_(i+1).
+            // So walk backwards from the end. The old loop summed from the START up to i,
+            // which gave every step the rewards that came before its action.
+            gt.resize(rewards.size(0));
+            for (int i = rewards.size(0) - 1; i >= 0; i--) {
+                temp_gt = rewards[i].item<double>() + gamma * temp_gt;
+                gt[i] = temp_gt;
             }
             //std::cout<<gt<<std::endl;
             returns = torch::from_blob(gt.data(), {rewards.size(0)}, torch::kDouble).clone();
