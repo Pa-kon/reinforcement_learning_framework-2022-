@@ -32,7 +32,9 @@ public:
         auto log_prob2 = -0.5 * torch::pow((played - mu2) / sigma2, 2) - logsigma2 - 0.5 * std::log(2.0 * M_PI);
         //std::cout<<returns<<std::endl;
 
-        policy_loss = torch::sum(log_prob2.squeeze(1)*returns);
+        // FIX: minus sign. The optimizer always makes the loss SMALLER, and we want
+        // sum(log_prob * G) BIGGER (actions with a high return more likely), so the loss is its negative.
+        policy_loss = -torch::sum(log_prob2.squeeze(1)*returns);
 
         optimizer_policy->zero_grad();
         policy_loss.backward();
