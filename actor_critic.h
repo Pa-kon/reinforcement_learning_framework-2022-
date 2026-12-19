@@ -24,13 +24,10 @@ public:
         torch::Tensor logsigma1;
         std::tie(mu1, logsigma1) = policy->forward(curr_states);
         sigma1 = torch::exp(logsigma1);
-        torch::Tensor sampler1;
-        {
-            torch::NoGradGuard no_grad;
-            sampler1 = torch::randn({curr_states.size(0), 1}) * sigma1 + mu1;
-        }
-        auto pdf = (1.0 / (sigma1 * std::sqrt(2.0 * M_PI))) * torch::exp(-0.5 * torch::pow((sampler1 - mu1) / sigma1, 2));
-        auto log_prob = torch::log(pdf);
+        // FIX: log-probability of the actions that were actually played, written out directly
+        // (same fix as in reinforce.h).
+        torch::Tensor played = actions.view({-1, 1});
+        auto log_prob = -0.5 * torch::pow((played - mu1) / sigma1, 2) - logsigma1 - 0.5 * std::log(2.0 * M_PI);
 
         torch::Tensor current_values = critic->forward(curr_states, actions);
         torch::Tensor q_target;
@@ -48,7 +45,9 @@ public:
 
             torch::Tensor next_values = critic->forward(next_states, next_actions);
 
-            q_target = rewards.detach().view({-1, 1}) + dones.view({-1, 1}) * gamma * next_values - current_values;
+            // FIX: the target is r + gamma * Q(s', a'), without "- current_values".
+            // With the minus, Q learned (r + gamma Q') / 2: it only looked about 2 steps ahead.
+            q_target = rewards.detach().view({-1, 1}) + dones.view({-1, 1}) * gamma * next_values;
         }
         policy_loss = -torch::mean((current_values.detach()).squeeze(1) * log_prob.squeeze(1));
         optimizer_policy->zero_grad();

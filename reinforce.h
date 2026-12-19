@@ -24,13 +24,12 @@ public:
         //std::cout<<states;
         std::tie(mu2, logsigma2) = policy->forward(states);
         sigma2 = torch::exp(logsigma2);
-        torch::Tensor sampler2;
-        {
-            torch::NoGradGuard no_grad;
-            sampler2 = torch::randn({states.size(0), 1}) * sigma2 + mu2;
-        }
-        auto pdf2 = (1.0 / (sigma2 * std::sqrt(2.0 * M_PI))) * torch::exp(-0.5 * torch::pow((sampler2 - mu2) / sigma2, 2));
-        auto log_prob2 = torch::log(pdf2);
+        // FIX: use the actions that were actually played (run_episode stored them in `actions`),
+        // not new random ones: only the played actions earned these rewards.
+        torch::Tensor played = actions.view({-1, 1});
+        // FIX: write the log out directly, log N(a | mu, sigma) = -z^2/2 - log(sigma) - log(2 pi)/2,
+        // with z = (a - mu) / sigma. log(pdf) gave -inf (and NaN) when pdf rounded to 0.
+        auto log_prob2 = -0.5 * torch::pow((played - mu2) / sigma2, 2) - logsigma2 - 0.5 * std::log(2.0 * M_PI);
         //std::cout<<returns<<std::endl;
 
         policy_loss = torch::sum(log_prob2.squeeze(1)*returns);

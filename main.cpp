@@ -65,18 +65,24 @@ int main()
     std::shared_ptr<environment> env = std::make_shared<pendulum>();
 
     std::shared_ptr<policygeneral> pol2 = std::make_shared<MyPolicy2>();
+    // FIX (dpg): slow copies of the DPG policy and critic (same networks, separate weights)
+    std::shared_ptr<policygeneral> pol2_target = std::make_shared<MyPolicy2>();
+    std::shared_ptr<criticgeneral> cr_target = std::make_shared<MyCritic>();
 
     // std::shared_ptr<pendulum>env;
     pol->to(torch::kDouble);
     cr->to(torch::kDouble);
     pol2->to(torch::kDouble);
+    pol2_target->to(torch::kDouble);
+    cr_target->to(torch::kDouble);
 
     //---UNCOMENT THE ALGORITHM YOU WANT TO RUN---//
     //algorithm* algo = new ac(pol, cr, env, 0.0005, 0.001);
-    //algorithm* algo = new dpg(pol2, cr, env, 0.0005, 0.001);
+    //algorithm* algo = new dpg(pol2, cr, env, 0.0005, 0.001, pol2_target, cr_target);
      algorithm* algo = new reinforce(pol, cr, env, 0.0005, 1e-3);
 
-     torch::Tensor R = torch::empty({1});
+     // FIX: start with no slots. empty({1}) made one slot that was never set: it held leftover memory (garbage).
+     torch::Tensor R = torch::empty({0});
      //std::cout<<R;
     auto start = std::chrono::steady_clock::now();
 
@@ -93,7 +99,9 @@ int main()
         R=torch::cat({R, torch::tensor({algo->sum_of_rewards})}, 0);
         if (episode%50==0) {
             //std::cout << "Avg. returns: " << (torch::mean(R)).item() << std::endl;
-            std::cout << episode<<", " << (torch::mean(R)).item()<<", "  << algo->policy_loss.item()<< std::endl;
+            // FIX: average of the last 50 episodes only, so the number shows how the policy does now.
+            torch::Tensor last = R.slice(0, std::max<int64_t>(0, R.size(0) - 50));
+            std::cout << episode<<", " << (torch::mean(last)).item()<<", "  << algo->policy_loss.item()<< std::endl;
 
         }
     }

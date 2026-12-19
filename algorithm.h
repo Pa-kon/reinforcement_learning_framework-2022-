@@ -53,9 +53,9 @@ public:
         bool done;
         bool success = false;
         sum_of_rewards = 0;
-        torch::Tensor state = env->reset(); // correct?
-        states = env->reset(); // correct?
-        states = states.unsqueeze(0).clone();
+        torch::Tensor state = env->reset();
+        // FIX: reset only once. A second reset() restarted the episode for nothing.
+        states = state.unsqueeze(0).clone();
         torch::Tensor tempreward;
         int index = 0;
         std::vector<int> num_dones;
@@ -98,15 +98,13 @@ public:
                     rewards = torch::cat({rewards, tempreward});
                 }
 
-                if (done == 0) {
-                    num_dones.push_back(1);
-                }
-                else {
-                    num_dones.push_back(0);
-                }
+                // FIX: the pendulum's `done` only means "10 seconds are up", not a real end.
+                // The state after it still has a future, so the mask stays 1 here.
+                // (0 would be right only for a real end, where nothing can follow.)
+                num_dones.push_back(1);
 
                 if (done) {
-                    env->reset();
+                    // FIX: no reset here: the next run_episode() starts with one.
                     break;
                 }
             }

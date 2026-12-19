@@ -8,7 +8,27 @@
 
  public:
 
-    dpg(std::shared_ptr<policygeneral> pol, std::shared_ptr<criticgeneral> cr, std::shared_ptr<environment> envi, double policy_learning_rate, double critic_learning_rate) : algorithm(pol, cr, envi, policy_learning_rate, critic_learning_rate){
+    // FIX (target networks): slow-moving copies of the policy and the critic.
+    // The critic's target is computed with them, so it does not move every time the critic learns.
+    std::shared_ptr<policygeneral> policy_target;
+    std::shared_ptr<criticgeneral> critic_target;
+    double tau = 0.005; // each update moves the copies 0.5% of the way towards the trained networks
+
+    dpg(std::shared_ptr<policygeneral> pol, std::shared_ptr<criticgeneral> cr, std::shared_ptr<environment> envi, double policy_learning_rate, double critic_learning_rate,
+        std::shared_ptr<policygeneral> pol_target, std::shared_ptr<criticgeneral> cr_target) : algorithm(pol, cr, envi, policy_learning_rate, critic_learning_rate){
+        policy_target = pol_target;
+        critic_target = cr_target;
+        follow(policy_target, policy, 1.0); // start as exact copies
+        follow(critic_target, critic, 1.0);
+    }
+
+    // target <- (1 - rate) * target + rate * source, weight by weight.
+    static void follow(std::shared_ptr<torch::nn::Module> target, std::shared_ptr<torch::nn::Module> source, double rate){
+        torch::NoGradGuard no_grad;
+        auto to = target->parameters();
+        auto from = source->parameters();
+        for (size_t i = 0; i < to.size(); i++)
+            to[i].mul_(1.0 - rate).add_(from[i], rate);
     }
 
 
@@ -27,10 +47,12 @@
         {torch::NoGradGuard no_grad;
             torch::Tensor next_actions;
             torch::Tensor empty;
-            std::tie(next_actions, empty)= policy->forward(next_states);
+            // FIX: the next action and its value come from the slow copies, not the networks being trained.
+            std::tie(next_actions, empty)= policy_target->forward(next_states);
             next_actions=torch::squeeze(next_actions,1);
-            torch::Tensor next_values = critic->forward(next_states, next_actions);
-            q_target = rewards.detach().view({-1,1}) + dones.view({-1,1}) * gamma * next_values-current_values;
+            torch::Tensor next_values = critic_target->forward(next_states, next_actions);
+            // FIX: the target is r + gamma * Q'(s', mu'(s')), without "- current_values".
+            q_target = rewards.detach().view({-1,1}) + dones.view({-1,1}) * gamma * next_values;
         }
 
 
@@ -51,6 +73,10 @@
         optimizer_critic->zero_grad();
         critic_loss.backward();
         optimizer_critic->step();
+
+        // FIX: the slow copies follow the trained networks a little after every update.
+        follow(policy_target, policy, tau);
+        follow(critic_target, critic, tau);
     }
 };
 #endif //FRAMEWORK_DPG_H
